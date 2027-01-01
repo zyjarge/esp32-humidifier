@@ -1,6 +1,6 @@
-// 瓶盖加湿器 ESP32 联网控制固件
-// 硬件：ESP32 Dev Module (ESP32-D0WD-V3) + HW-803 继电器模块（H 高电平触发）
-// 继电器 NO/COM -> 加湿器按键 B/C，IN -> GPIO26
+// 瓶盖加湿器 ESP32-C3 联网控制固件
+// 硬件：ESP32-C3 SuperMini（ESP32-C3，4MB Flash） + HW-803 继电器模块（H 高电平触发）
+// 继电器 NO/COM -> 加湿器按键 B/C，IN -> GPIO4
 // 三态循环：OFF(0) -> CONTINUOUS(1) -> INTERMITTENT(2) -> OFF(0)
 // MQTT 话题：
 //   home/humidifier/set         ON / OFF
@@ -14,7 +14,7 @@
 #include <PubSubClient.h>
 #include "secrets.h"
 
-#define BTN_PIN        26      // 继电器 IN
+#define BTN_PIN        4       // 继电器 IN（C3 Mini 用 GPIO4）
 #define PRESS_MS       300     // 继电器吸合保持（按下时长）
 #define RELEASE_MS     500     // 继电器释放间隔
 #define AUTO_OFF_HOURS 2       // 防干烧：连续开机超时自动关机并归位
@@ -24,7 +24,7 @@ const char* TOPIC_MODE       = "home/humidifier/mode";
 const char* TOPIC_STATE      = "home/humidifier/state";
 const char* TOPIC_MODE_STATE = "home/humidifier/mode_state";
 const char* TOPIC_AVAIL      = "home/humidifier/availability";
-const char* CLIENT_ID        = "bottle-humidifier";
+const char* CLIENT_ID        = "bottle-humidifier-c3";
 
 // HA fan 的 preset_modes 必须与下面字符串完全一致
 const char* PRESET_CONTINUOUS   = "连续";

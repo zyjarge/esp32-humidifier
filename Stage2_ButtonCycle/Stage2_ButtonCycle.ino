@@ -1,9 +1,10 @@
 // 阶段 2：三态按键整机测试（继电器 NO/COM 接到加湿器按键 B、C）
+// 硬件：ESP32-C3 SuperMini，继电器 IN -> GPIO4
 // 每 4 秒模拟一次短按：HIGH 300ms（按下）+ LOW 500ms（释放）+ 等待到整 4s。
 // 预期加湿器状态：关 -> 长喷 -> 间歇 -> 关，每 4 秒切换一次。
 // 串口 115200 打印每次按键的序号和时间，便于核对漏按/跳档。
 
-#define BTN_PIN      26
+#define BTN_PIN      4
 #define PRESS_MS     300     // 继电器吸合保持（按下时长）
 #define RELEASE_MS   500     // 继电器释放区间
 #define PERIOD_MS    4000    // 按键周期
@@ -18,7 +19,7 @@ void setup() {
   pinMode(BTN_PIN, OUTPUT);
   delay(200);
   Serial.println();
-  Serial.println("[stage2] boot: GPIO26 LOW, relay released, 4s quiet window");
+  Serial.println("[stage2] boot: GPIO4 LOW, relay released, 4s quiet window");
   Serial.flush();
   delay(BOOT_QUIET_MS);
   cycleStartMs = millis();

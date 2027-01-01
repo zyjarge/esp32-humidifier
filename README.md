@@ -1,6 +1,8 @@
 # 瓶盖加湿器 ESP32 改造（MQTT / Home Assistant）
 
-用一块经典 **ESP32 Dev Module** 和一路继电器模块，把 USB 5V 供电的瓶盖式超声波加湿器接入 MQTT 和 Home Assistant。
+用一块 **ESP32-C3 SuperMini** 和一路继电器模块，把 USB 5V 供电的瓶盖式超声波加湿器接入 MQTT 和 Home Assistant。
+
+> **分支说明：** 本 `c3-mini` 分支是 ESP32-C3 版本（GPIO4）；经典 ESP32 Dev Module 版本（GPIO26）在 `main` 分支。
 
 原机主控是一颗 **OTP 一次性烧录 MCU**，不能刷写自定义程序。本项目不改原机固件，而是用继电器模拟原机按键，复用原机自带的三态循环，实现手机 / HA 控制。
 
@@ -23,7 +25,7 @@
 | 部件 | 说明 |
 |---|---|
 | 加湿器 | USB 5V 瓶盖式超声波加湿器，板上主控为 OTP MCU，丝印板号 BBD-01 |
-| 主控 | 经典 ESP32 Dev Module（ESP32-D0WD-V3，非 C3/S3），2.4GHz WiFi |
+| 主控 | ESP32-C3 SuperMini（ESP32-C3，4MB Flash，原生 USB），2.4GHz WiFi |
 | 按键模拟 | HW-803 一路光耦隔离继电器模块，JQC3F-05VDC-C 5V 继电器，支持高/低电平触发 |
 | 雾化驱动 | 原机自带升压电路，**不要改动或触碰** |
 
@@ -35,21 +37,22 @@
 |---|---|
 | DC+ | 5V |
 | DC- | GND（必须与 ESP32 共地） |
-| IN | ESP32 GPIO 26 |
+| IN | ESP32-C3 GPIO 4 |
 | NO | 加湿器按键 B 焊点 |
 | COM | 加湿器按键 C 焊点 |
 | NC | 不接 |
 
-原理：原机按键 B 对地约 5V（上拉端），C 为 0V（接地端）；按下时 B 被拉到 C。继电器吸合就等价于短按一次。GPIO 26 输出 HIGH → 继电器吸合 → 模拟按键按下。
+原理：原机按键 B 对地约 5V（上拉端），C 为 0V（接地端）；按下时 B 被拉到 C。继电器吸合就等价于短按一次。GPIO 4 输出 HIGH → 继电器吸合 → 模拟按键按下。
 
 ### 安全注意
 
 - **不要触碰雾化片升压区、功率电感和两根红线焊盘。**
 - 本项目针对 USB 5V 供电的同类加湿器；不要直接套用到 220V 市电加湿器。
 - 焊接 B / C 时防止连锡；连锡等于按键一直被按住。焊完先用蜂鸣档确认未吸合时 B-C 断开。
-- 如果给 ESP32 的 VIN 另接 5V，不要再同时插电脑 USB；烧录阶段只共地即可。
+- 如果给 ESP32-C3 的 5V/VIN 另接 5V，不要再同时插电脑 USB；烧录阶段只共地即可。
 - 继电器模块与 ESP32 必须共地。
-- 固件 `setup()` 先写 LOW 再把 GPIO 26 设为输出，避免上电瞬间误吸合。
+- 固件 `setup()` 先写 LOW 再把 GPIO 4 设为输出，避免上电瞬间误吸合。
+- C3 Mini 的 GPIO 是 3.3V 且不耐 5V；不要让 5V 直接进入 GPIO4。继电器 IN 若不能可靠触发，优先换 3.3V 继电器模块或加三极管/电平转换，不要简单改成 L 触发后把 5V 上拉灌入 GPIO。
 - 继电器吸合有“咔哒”声；长期静音可改为 PC817 光耦方案，B / C 控制逻辑相同。
 
 ## 三态状态机
@@ -125,16 +128,18 @@ cp secrets.h.example secrets.h
 
 Arduino IDE：
 
-- Board: `ESP32 Dev Module`
+- Board: `ESP32C3 Dev Module`
+- USB CDC On Boot: `Enabled`（串口走原生 USB；若看不到串口，可按住 BOOT/GPIO9 再按 RESET）
+- Flash Size: `4MB`
 - 安装库：`PubSubClient`
-- 打开 `Humidifier_MQTT/Humidifier_MQTT.ino`，选择串口后上传
+- 打开 `Humidifier_MQTT/Humidifier_MQTT.ino`，选择 `/dev/cu.usbmodem*` 串口后上传
 
 `arduino-cli`：
 
 ```bash
 arduino-cli lib install PubSubClient
-arduino-cli compile --fqbn esp32:esp32:esp32 Humidifier_MQTT
-arduino-cli upload -p /dev/cu.usbserial-XXXX --fqbn esp32:esp32:esp32 Humidifier_MQTT
+arduino-cli compile --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc Humidifier_MQTT
+arduino-cli upload -p /dev/cu.usbmodemXXXX --fqbn esp32:esp32:esp32c3:CDCOnBoot=cdc Humidifier_MQTT
 ```
 
 串口监视器波特率 115200。上电后如果无法联网，串口会打印 WiFi / MQTT 重试信息。
@@ -151,7 +156,9 @@ arduino-cli upload -p /dev/cu.usbserial-XXXX --fqbn esp32:esp32:esp32 Humidifier
 | `home/humidifier/mode_state` | 状态 | `连续` / `间歇` | retained；OFF 时也上报“连续” |
 | `home/humidifier/availability` | 状态 | `online` / `offline` | retained，LWT 掉线时 offline |
 
-设备端 client ID 固定为 `bottle-humidifier`。如果同一局域网跑多台，请修改固件里的 `CLIENT_ID` 和 topic。
+本 C3 分支的设备端 client ID 为 `bottle-humidifier-c3`；经典 ESP32 分支为 `bottle-humidifier`。
+
+> **换板提醒：** 不要同时让旧经典板和 C3 接入同一个 broker。两块板共用同一组 `home/humidifier/*` topic，同时在线会争抢 `state` / `availability`。接 C3 前先断开旧板电源。
 
 > 状态是 ESP32 内部“记账”，不是从加湿器读取的。详见下面的“状态同步”。
 
