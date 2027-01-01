@@ -1,0 +1,22 @@
+# 本地凭据（绝不提交）
+secrets.h
+deploy/.ha_*
+deploy/.mqtt_password
+deploy/mosquitto/config/passwd
+
+# Home Assistant / Mosquitto 运行时数据
+deploy/config/
+deploy/mosquitto/data/
+deploy/mosquitto/log/
+
+# 原始截图可能包含账户界面；只保留 docs/ 下裁剪后的示例图
+deploy/ha_*.png
+
+# 本地工具和系统文件
+.DS_Store
+*.log
+*.swp
+.vscode/
+.idea/
+__pycache__/
+*.pyc

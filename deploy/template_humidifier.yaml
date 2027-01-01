@@ -1,0 +1,29 @@
+
+# 三个独立按钮：关闭 / 常开（连续喷雾）/ 间歇
+template:
+  - button:
+      - name: "加湿器关闭"
+        unique_id: bottle_humidifier_btn_off
+        icon: mdi:power
+        press:
+          - action: fan.turn_off
+            target:
+              entity_id: fan.zhuo_mian_jia_shi_qi
+      - name: "加湿器常开"
+        unique_id: bottle_humidifier_btn_continuous
+        icon: mdi:weather-windy
+        press:
+          - action: fan.turn_on
+            target:
+              entity_id: fan.zhuo_mian_jia_shi_qi
+            data:
+              preset_mode: "连续"
+      - name: "加湿器间歇"
+        unique_id: bottle_humidifier_btn_intermittent
+        icon: mdi:weather-windy-variant
+        press:
+          - action: fan.turn_on
+            target:
+              entity_id: fan.zhuo_mian_jia_shi_qi
+            data:
+              preset_mode: "间歇"

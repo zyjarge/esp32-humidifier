@@ -1,0 +1,15 @@
+# 在 Home Assistant 的 configuration.yaml（或 packages/ 下的 yaml）加入
+mqtt:
+  fan:
+    - name: "桌面加湿器"
+      unique_id: bottle_humidifier
+      command_topic: "home/humidifier/set"
+      state_topic: "home/humidifier/state"
+      preset_mode_command_topic: "home/humidifier/mode"
+      preset_mode_state_topic: "home/humidifier/mode_state"
+      preset_modes:
+        - "连续"
+        - "间歇"
+      availability_topic: "home/humidifier/availability"
+      payload_available: "online"
+      payload_not_available: "offline"
