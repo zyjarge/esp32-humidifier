@@ -1,0 +1,20 @@
+# 加到 HA 的 automations.yaml 中（列表项）。
+# 仅在“水位正常 -> 缺水”的状态变化时通知；缺水状态持续期间不会重复发送。
+# 把 notify.mobile_app_YOUR_PHONE 换成你的 HA Companion App 通知服务名。
+- id: humidifier_water_low_notify
+  alias: 加湿器缺水提醒
+  mode: single
+  trigger:
+    - platform: state
+      entity_id: binary_sensor.jia_shi_qi_que_shui
+      from: "off"
+      to: "on"
+      for: "00:00:05"
+  action:
+    - action: notify.mobile_app_YOUR_PHONE
+      data:
+        title: "加湿器缺水"
+        message: "瓶内水位低于传感器位置，请及时加水。"
+        data:
+          tag: humidifier-water-low
+          importance: high

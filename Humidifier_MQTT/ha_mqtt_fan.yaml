@@ -13,3 +13,13 @@ mqtt:
       availability_topic: "home/humidifier/availability"
       payload_available: "online"
       payload_not_available: "offline"
+  binary_sensor:
+    - name: "加湿器缺水"
+      unique_id: bottle_humidifier_water_low
+      state_topic: "home/humidifier/water_state"
+      payload_on: "LOW"
+      payload_off: "NORMAL"
+      device_class: problem
+      availability_topic: "home/humidifier/availability"
+      payload_available: "online"
+      payload_not_available: "offline"

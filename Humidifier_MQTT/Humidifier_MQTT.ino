@@ -8,6 +8,8 @@
 //   home/humidifier/state       ON / OFF（retained）
 //   home/humidifier/mode_state  连续 / 间歇（retained）
 //   home/humidifier/availability online / offline（LWT，retained）
+//   home/humidifier/water_state  NORMAL / LOW / UNKNOWN（retained）
+// M03 非接触式水位模块：VCC 3.3V、GND、OUT -> GPIO5；检测到水为 LOW，无水为 HIGH。
 // WiFi/MQTT 凭据放在 secrets.h（不要提交到公共仓库）。
 
 #include <WiFi.h>
@@ -19,12 +21,21 @@
 #define RELEASE_MS     500     // 继电器释放间隔
 #define AUTO_OFF_HOURS 2       // 防干烧：连续开机超时自动关机并归位
 
+// M03 水位检测参数
+#define WATER_SENSOR_PIN         5
+#define WATER_SENSOR_ACTIVE_LOW  1   // 1: 检测到水输出 LOW（M03 商品默认逻辑）
+#define WATER_SAMPLE_MS          100UL
+#define WATER_LOW_CONFIRM_MS     5000UL
+#define WATER_NORMAL_CONFIRM_MS  3000UL
+#define WATER_LOG_INTERVAL_MS    5000UL
+
 const char* TOPIC_SET        = "home/humidifier/set";
 const char* TOPIC_MODE       = "home/humidifier/mode";
 const char* TOPIC_STATE      = "home/humidifier/state";
-const char* TOPIC_MODE_STATE = "home/humidifier/mode_state";
-const char* TOPIC_AVAIL      = "home/humidifier/availability";
-const char* CLIENT_ID        = "bottle-humidifier-c3";
+const char* TOPIC_MODE_STATE  = "home/humidifier/mode_state";
+const char* TOPIC_AVAIL       = "home/humidifier/availability";
+const char* TOPIC_WATER_STATE = "home/humidifier/water_state";
+const char* CLIENT_ID         = "bottle-humidifier-c3";
 
 // HA fan 的 preset_modes 必须与下面字符串完全一致
 const char* PRESET_CONTINUOUS   = "连续";
@@ -33,6 +44,14 @@ const char* PRESET_INTERMITTENT = "间歇";
 enum Mode : uint8_t { OFF = 0, CONTINUOUS = 1, INTERMITTENT = 2 };
 Mode currentMode = OFF;                 // 上电假定加湿器为关态
 unsigned long mistStartMs = 0;
+
+enum WaterState : uint8_t { WATER_UNKNOWN = 0, WATER_NORMAL = 1, WATER_LOW = 2 };
+WaterState waterState = WATER_UNKNOWN;  // 启动时不假定水位正常
+bool waterCandidateLow = false;
+bool waterCandidateValid = false;
+unsigned long waterCandidateSinceMs = 0;
+unsigned long lastWaterSampleMs = 0;
+unsigned long lastWaterLogMs = 0;
 
 WiFiClient espClient;
 PubSubClient client(espClient);
@@ -50,6 +69,66 @@ void reportState() {
   client.publish(TOPIC_MODE_STATE,
                  currentMode == INTERMITTENT ? PRESET_INTERMITTENT : PRESET_CONTINUOUS,
                  true);
+}
+
+const char* waterStateName(WaterState state) {
+  switch (state) {
+    case WATER_NORMAL: return "NORMAL";
+    case WATER_LOW:    return "LOW";
+    default:           return "UNKNOWN";
+  }
+}
+
+// 返回 true 表示“低于传感器安装位置”（缺水）。
+bool waterLowRaw() {
+#if WATER_SENSOR_ACTIVE_LOW
+  // M03：检测到水为 LOW；因此 HIGH 表示无水/低水位
+  return digitalRead(WATER_SENSOR_PIN) == HIGH;
+#else
+  return digitalRead(WATER_SENSOR_PIN) == LOW;
+#endif
+}
+
+void publishWaterState() {
+  if (!client.connected()) return;
+  client.publish(TOPIC_WATER_STATE, waterStateName(waterState), true);
+}
+
+void setWaterState(WaterState next) {
+  if (next == waterState) return;
+  waterState = next;
+  Serial.printf("[water] state -> %s\n", waterStateName(waterState));
+  Serial.flush();
+  publishWaterState();
+}
+
+// 100ms 采样；连续缺水 5s 才确认 LOW，连续有水 3s 才确认 NORMAL。
+// 使用无符号减法处理 millis() 回绕；不阻塞 MQTT 重连。
+void updateWaterState() {
+  unsigned long now = millis();
+  if (now - lastWaterSampleMs < WATER_SAMPLE_MS) return;
+  lastWaterSampleMs = now;
+
+  bool lowNow = waterLowRaw();
+  if (!waterCandidateValid || lowNow != waterCandidateLow) {
+    waterCandidateValid = true;
+    waterCandidateLow = lowNow;
+    waterCandidateSinceMs = now;
+  }
+
+  unsigned long confirmMs = waterCandidateLow ? WATER_LOW_CONFIRM_MS : WATER_NORMAL_CONFIRM_MS;
+  if (now - waterCandidateSinceMs >= confirmMs) {
+    setWaterState(waterCandidateLow ? WATER_LOW : WATER_NORMAL);
+  }
+
+  if (now - lastWaterLogMs >= WATER_LOG_INTERVAL_MS) {
+    lastWaterLogMs = now;
+    Serial.printf("[water] raw=%s low=%u state=%s\n",
+                  digitalRead(WATER_SENSOR_PIN) == HIGH ? "HIGH" : "LOW",
+                  lowNow ? 1u : 0u,
+                  waterStateName(waterState));
+    Serial.flush();
+  }
 }
 
 // 按 (目标 - 当前 + 3) % 3 次切换到目标档位
@@ -124,6 +203,7 @@ void ensureMQTT() {
     client.subscribe(TOPIC_SET);
     client.subscribe(TOPIC_MODE);
     reportState();
+    publishWaterState();   // 重连后重新发布当前水位（含 UNKNOWN）
   } else {
     Serial.printf("[mqtt] connect failed, rc=%d, retry in 5s\n", client.state());
   }
@@ -134,6 +214,7 @@ void setup() {
   // 先写 LOW 再设输出，确保上电瞬间继电器不误吸合
   digitalWrite(BTN_PIN, LOW);
   pinMode(BTN_PIN, OUTPUT);
+  pinMode(WATER_SENSOR_PIN, INPUT);   // M03 输出为数字信号，不主动驱动
 
   Serial.begin(115200);
   delay(200);
@@ -152,6 +233,9 @@ void setup() {
 }
 
 void loop() {
+  // 水位检测放在网络逻辑之前，MQTT/WiFi 断开时仍继续本地判断。
+  updateWaterState();
+
   ensureWiFi();
   if (WiFi.status() == WL_CONNECTED) {
     ensureMQTT();

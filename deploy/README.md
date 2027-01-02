@@ -63,8 +63,9 @@ docker compose logs --tail=100 homeassistant
 2. 按向导创建你自己的 HA 管理员账号。仓库不提供默认账号或密码。
 3. 进入 **设置 → 设备与服务 → 添加集成 → MQTT**。
 4. Broker 填 `<server-ip>`（本编排中 HA 使用 host 网络，也可以填 `127.0.0.1`），端口 `1883`，填写第 2 步创建的用户名和密码；局域网内可先关闭 TLS。
-5. 把 `../Humidifier_MQTT/ha_mqtt_fan.yaml` 的 `mqtt:` 内容和 `template_humidifier.yaml` 的 `template:` 内容合并进 `config/configuration.yaml`。如果你已有同名顶层键，注意合并列表而不是重复定义。
-6. 重启 HA：
+5. 把 `../Humidifier_MQTT/ha_mqtt_fan.yaml` 的 `mqtt:` 内容、`template_humidifier.yaml` 的 `template:` 内容合并进 `config/configuration.yaml`。如果你已有同名顶层键，注意合并列表而不是重复定义；`mqtt:` 下同时包含 fan 和缺水 binary_sensor。
+6. 把 `../Humidifier_MQTT/ha_water_low_automation.yaml` 的自动化加入 `config/automations.yaml`（或通过 HA UI 创建等价自动化），并按手机实体名修改通知服务。
+7. 重启 HA：
 
 ```bash
 docker compose restart homeassistant
@@ -78,8 +79,9 @@ docker compose restart homeassistant
 - `button.jia_shi_qi_guan_bi`（加湿器关闭）
 - `button.jia_shi_qi_chang_kai`（加湿器常开）
 - `button.jia_shi_qi_jian_xie`（加湿器间歇）
+- `binary_sensor.jia_shi_qi_que_shui`（加湿器缺水）
 
-如果实体 ID 不同，以你的 HA 实例为准，并修改 `template_humidifier.yaml` 中的引用。可以在仪表盘里添加三张按钮卡片和一个风扇卡片；`../docs/dashboard.png` 是界面示例。
+如果实体 ID 不同，以你的 HA 实例为准，并修改 `template_humidifier.yaml` 中的引用。可以在仪表盘里添加三张按钮卡片、一个风扇卡片和一个水位状态卡片；`../docs/dashboard.png` 是界面示例。
 
 手机安装 Home Assistant Companion App 后登录同一个 HA 实例即可。
 
