@@ -28,6 +28,8 @@
 #define WATER_LOW_CONFIRM_MS     5000UL
 #define WATER_NORMAL_CONFIRM_MS  3000UL
 #define WATER_LOG_INTERVAL_MS    5000UL
+#define WATER_LOW_AUTO_OFF_COUNT 3       // 连续 3 次确认缺水后自动关机
+#define WATER_LOW_RECHECK_MS     5000UL  // 之后每 5 秒再确认一次
 
 const char* TOPIC_SET        = "home/humidifier/set";
 const char* TOPIC_MODE       = "home/humidifier/mode";
@@ -52,6 +54,8 @@ bool waterCandidateValid = false;
 unsigned long waterCandidateSinceMs = 0;
 unsigned long lastWaterSampleMs = 0;
 unsigned long lastWaterLogMs = 0;
+uint8_t waterLowCount = 0;
+unsigned long lastWaterLowCountMs = 0;
 
 WiFiClient espClient;
 PubSubClient client(espClient);
@@ -97,6 +101,12 @@ void publishWaterState() {
 void setWaterState(WaterState next) {
   if (next == waterState) return;
   waterState = next;
+  if (next == WATER_LOW) {
+    waterLowCount = 1;                 // 第一次确认缺水
+    lastWaterLowCountMs = millis();
+  } else if (next == WATER_NORMAL) {
+    waterLowCount = 0;
+  }
   Serial.printf("[water] state -> %s\n", waterStateName(waterState));
   Serial.flush();
   publishWaterState();
@@ -121,12 +131,38 @@ void updateWaterState() {
     setWaterState(waterCandidateLow ? WATER_LOW : WATER_NORMAL);
   }
 
+  // 已确认缺水后，每 5 秒再次确认；连续 3 次才自动关机，防止偶发误报。
+  if (waterState == WATER_LOW) {
+    if (now - lastWaterLowCountMs >= WATER_LOW_RECHECK_MS) {
+      lastWaterLowCountMs = now;
+      if (waterLowCount < WATER_LOW_AUTO_OFF_COUNT) {
+        waterLowCount++;
+        if (waterLowCount > 1) {
+          Serial.printf("[water] low confirm %u/%u\n", (unsigned)waterLowCount,
+                        (unsigned)WATER_LOW_AUTO_OFF_COUNT);
+          Serial.flush();
+        }
+      }
+      if (waterLowCount >= WATER_LOW_AUTO_OFF_COUNT) {
+        waterLowCount = 0;   // 下一轮重新计数；若再次启动，仍会再次保护
+        if (currentMode != OFF) {
+          Serial.printf("[water] %u consecutive LOW -> auto OFF\n", (unsigned)WATER_LOW_AUTO_OFF_COUNT);
+          Serial.flush();
+          gotoMode(OFF);
+        }
+      }
+    }
+  } else {
+    waterLowCount = 0;
+  }
+
   if (now - lastWaterLogMs >= WATER_LOG_INTERVAL_MS) {
     lastWaterLogMs = now;
-    Serial.printf("[water] raw=%s low=%u state=%s\n",
+    Serial.printf("[water] raw=%s low=%u state=%s count=%u\n",
                   digitalRead(WATER_SENSOR_PIN) == HIGH ? "HIGH" : "LOW",
                   lowNow ? 1u : 0u,
-                  waterStateName(waterState));
+                  waterStateName(waterState),
+                  (unsigned)waterLowCount);
     Serial.flush();
   }
 }
